@@ -1,0 +1,50 @@
+// Memory.hdl  –  Hack Main Memory
+// K.R. Mangalam University | ETCCNT301 | Roll: 2501010170
+//
+// The complete address space of the Hack machine's data memory,
+// including RAM and memory-mapped I/O.
+//
+// Memory map:
+//   0x0000 – 0x3FFF  (0–16383)      RAM16K
+//   0x4000 – 0x5FFF  (16384–24575)  Screen (memory-mapped)
+//   0x6000           (24576)         Keyboard (read-only register)
+//
+// Built-in chips used: RAM16K, Screen, Keyboard, DMux4Way,
+//                      Mux16, Mux4Way16, And, Not, Or
+
+CHIP Memory {
+    IN  in[16], load, address[15];
+    OUT out[16];
+
+    PARTS:
+    // address[14] distinguishes RAM (0) from I/O space (1)
+    // address[13] distinguishes Screen (0) from Keyboard (1) in I/O
+
+    // Load signals
+    // RAM:    address[14] == 0
+    // Screen: address[14] == 1 AND address[13] == 0
+    Not(in=address[14], out=inRAM);
+    And(a=load, b=inRAM, out=loadRAM);
+
+    And(a=address[14], b=load, out=loadIO);
+    Not(in=address[13], out=notAddr13);
+    And(a=loadIO, b=notAddr13, out=loadScreen);
+
+    // RAM16K  (uses address[0..13])
+    RAM16K(in=in, load=loadRAM, address=address[0..13], out=ramOut);
+
+    // Screen  (uses address[0..12])
+    Screen(in=in, load=loadScreen, address=address[0..12], out=screenOut);
+
+    // Keyboard (read-only; always driven by hardware)
+    Keyboard(out=kbdOut);
+
+    // Output mux:
+    //   address[14]=0 -> RAM
+    //   address[14]=1, address[13]=0 -> Screen
+    //   address[14]=1, address[13]=1 -> Keyboard
+    Mux16(a=ramOut, b=screenOut, sel=address[14], out=ramOrScreen);
+    // When in keyboard range, override with kbdOut
+    And(a=address[14], b=address[13], out=inKbd);
+    Mux16(a=ramOrScreen, b=kbdOut, sel=inKbd, out=out);
+}

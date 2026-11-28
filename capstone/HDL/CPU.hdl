@@ -1,0 +1,100 @@
+// CPU.hdl  –  Hack CPU implementation
+// K.R. Mangalam University | ETCCNT301 | Roll: 2501010170
+//
+// The Hack CPU:
+//   Inputs : inM (data from memory), instruction (from ROM), reset
+//   Outputs: outM (data to write to memory), writeM (write enable),
+//            addressM (memory address), pc (next instruction address)
+//
+// Built-in chips used (permitted by Nand2Tetris course standards):
+//   ALU, ARegister, DRegister, PC, Mux16, And, Not
+
+CHIP CPU {
+    IN  inM[16],         // M value input  (M = contents of RAM[A])
+        instruction[16], // Instruction for execution
+        reset;           // Signals whether to restart the current
+                         // program (reset==1) or continue executing
+                         // the current program (reset==0).
+
+    OUT outM[16],        // M value output
+        writeM,          // Write to M?
+        addressM[15],    // Address in data memory (of M)
+        pc[15];          // address of next instruction
+
+    PARTS:
+    // ----------------------------------------------------------------
+    // Instruction type decode
+    // instruction[15] == 0  =>  A-instruction  (load literal into A)
+    // instruction[15] == 1  =>  C-instruction
+    // ----------------------------------------------------------------
+    Not(in=instruction[15], out=isAInstruction);
+    And(a=instruction[15], b=instruction[5], out=cInstrDestA); // C-instr and dest=A
+
+    // ----------------------------------------------------------------
+    // A Register
+    // If A-instruction: load instruction value
+    // If C-instruction with dest[A]: load ALU output
+    // ----------------------------------------------------------------
+    Mux16(a=instruction, b=aluOut, sel=instruction[15], out=aRegIn);
+    Or(a=isAInstruction, b=cInstrDestA, out=loadA);
+    ARegister(in=aRegIn, load=loadA, out=aRegOut, out[0..14]=addressM);
+
+    // ----------------------------------------------------------------
+    // D Register  (only written by C-instruction with dest[D])
+    // instruction[4] == 1 means dest includes D
+    // ----------------------------------------------------------------
+    And(a=instruction[15], b=instruction[4], out=loadD);
+    DRegister(in=aluOut, load=loadD, out=dRegOut);
+
+    // ----------------------------------------------------------------
+    // ALU input Y: either A register value or M (memory) value
+    // instruction[12] == 'a' bit: 0 => use A, 1 => use M
+    // ----------------------------------------------------------------
+    Mux16(a=aRegOut, b=inM, sel=instruction[12], out=aluY);
+
+    // ----------------------------------------------------------------
+    // ALU
+    // instruction[11..6] = c1 c2 c3 c4 c5 c6
+    // ----------------------------------------------------------------
+    ALU(x=dRegOut,
+        y=aluY,
+        zx=instruction[11],
+        nx=instruction[10],
+        zy=instruction[9],
+        ny=instruction[8],
+        f=instruction[7],
+        no=instruction[6],
+        out=aluOut,
+        out=outM,
+        zr=aluZr,
+        ng=aluNg);
+
+    // ----------------------------------------------------------------
+    // writeM: C-instruction AND dest[M] (instruction[3])
+    // ----------------------------------------------------------------
+    And(a=instruction[15], b=instruction[3], out=writeM);
+
+    // ----------------------------------------------------------------
+    // Jump logic
+    // instruction[2]=j1 (out<0), instruction[1]=j2 (out=0),
+    // instruction[0]=j3 (out>0)
+    // ----------------------------------------------------------------
+    Not(in=aluZr, out=notZr);
+    Not(in=aluNg, out=notNg);
+    And(a=notZr, b=notNg, out=aluPos);   // out > 0
+
+    And(a=instruction[2], b=aluNg, out=jlt);  // j1 AND negative
+    And(a=instruction[1], b=aluZr, out=jeq);  // j2 AND zero
+    And(a=instruction[0], b=aluPos, out=jgt); // j3 AND positive
+
+    Or(a=jlt, b=jeq, out=jle);
+    Or(a=jle, b=jgt, out=jumpCondition);
+
+    And(a=instruction[15], b=jumpCondition, out=doJump); // only C-instr can jump
+
+    // ----------------------------------------------------------------
+    // Program Counter
+    // ----------------------------------------------------------------
+    Not(in=doJump, out=incPC);
+    PC(in=aRegOut, load=doJump, inc=incPC, reset=reset, out[0..14]=pc);
+}
